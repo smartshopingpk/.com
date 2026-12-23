@@ -522,6 +522,10 @@
                             <i class="fa-solid fa-arrow-right"></i>
                         </button>
                     </div>
+                    <a id="receiptWhatsappBtn" href="#" target="_blank" rel="noopener" class="w-full py-2.5 px-4 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow">
+                        <i class="fa-brands fa-whatsapp text-base"></i>
+                        <span>Send Order Copy on WhatsApp</span>
+                    </a>
                 </div>
             </div>
         </div>
@@ -1398,22 +1402,23 @@
                 const topic = encodeURIComponent((storeConfig.cloudSyncChannel || "ssp-pk-orders-923433335740").trim());
                 const payload = JSON.stringify(orderObj);
                 try {
+                    // Send as simple POST (no Content-Type header to avoid CORS preflight)
                     const res = await fetch(`https://ntfy.sh/${topic}`, {
                         method: "POST",
-                        headers: { "Content-Type": "text/plain" },
                         body: payload
                     });
-                    if (!res.ok) throw new Error("POST status " + res.status);
-                } catch (e) {
-                    try {
-                        // Fallback using sendBeacon/GET publish
-                        await fetch(`https://ntfy.sh/${topic}/publish?message=${encodeURIComponent(payload)}`, {
-                            method: "GET",
-                            mode: "no-cors"
-                        });
-                    } catch (err) {
-                        console.error("Cloud push failed:", err);
-                    }
+                    if (res.ok) return true;
+                } catch (e) {}
+                try {
+                    // Fallback GET publish (works reliably across mobile browsers)
+                    await fetch(`https://ntfy.sh/${topic}/publish?message=${encodeURIComponent(payload)}`, {
+                        method: "GET",
+                        mode: "no-cors"
+                    });
+                    return true;
+                } catch (err) {
+                    console.warn("Cloud sync error:", err);
+                    return false;
                 }
             }
 
@@ -2024,13 +2029,7 @@
 
                 trackPixelEvent("Purchase", { value: grandTotal, currency: "PKR", content_name: orderObj.itemsSummary });
 
-                cart = [];
-                updateCartCounter();
-
-                document.getElementById("cartItemsContainer").innerHTML = "";
-                document.getElementById("nativeOrderForm").classList.add("hidden");
-                const receiptBox = document.getElementById("receiptDetailsBox");
-                receiptBox.innerHTML = `
+                document.getElementById("receiptDetailsBox").innerHTML = `
                     <p><strong>Order ID:</strong> ${escapeHTML(orderId)}</p>
                     <p><strong>Name:</strong> ${escapeHTML(name)} (${escapeHTML(phone)})</p>
                     <p><strong>City:</strong> ${escapeHTML(city)}</p>
@@ -2038,6 +2037,12 @@
                     <p><strong>Parcel Option:</strong> ${escapeHTML(openParcelPref)}</p>
                     <p class="text-sm font-extrabold text-daraz pt-1">Total Payable (COD): Rs. ${grandTotal.toLocaleString()}</p>
                 `;
+                const waBtn = document.getElementById("receiptWhatsappBtn");
+                if (waBtn) {
+                    const storeWa = String(storeConfig.whatsapp || "923433335740").replace(/\D/g, "");
+                    const waText = `Assalam-o-Alaikum! Mera naya order confirm karein:\nOrder ID: ${orderId}\nName: ${name}\nPhone: ${phone}\nCity: ${city}\nAddress: ${address}\nItems: ${orderObj.itemsSummary}\nParcel: ${openParcelPref}\nTotal COD: Rs. ${grandTotal.toLocaleString()}`;
+                    waBtn.href = `https://wa.me/${storeWa}?text=${encodeURIComponent(waText)}`;
+                }
                 document.getElementById("orderSuccessReceipt").classList.remove("hidden");
                 document.getElementById("nativeOrderForm").reset();
 
