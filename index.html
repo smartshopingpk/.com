@@ -1430,6 +1430,125 @@
                 }
             }
 
+            function renderAdminOrders() {
+                const container = document.getElementById("adminOrdersList");
+                if (!container) return;
+                if (orders.length === 0) {
+                    container.innerHTML = `<div class="bg-gray-50 border border-gray-200 rounded-xl p-6 text-center text-xs text-gray-500">No orders yet. Click "Refresh Orders" to check for new cloud orders.</div>`;
+                    return;
+                }
+                container.innerHTML = orders.map((o, idx) => {
+                    const cleanPhone = String(o.phone || "").replace(/\D/g, "");
+                    const waPhone = cleanPhone.startsWith("0") ? "92" + cleanPhone.slice(1) : (cleanPhone.startsWith("92") ? cleanPhone : "92" + cleanPhone);
+                    const waMsg = encodeURIComponent(`Assalam-o-Alaikum ${o.name || ""}! Aapka order ${o.orderId || ""} (${o.itemsSummary || ""}) Rs. ${Number(o.total || 0).toLocaleString()} confirm karne ke liye message kiya hai.`);
+                    return `
+                    <div class="bg-white border ${o.attended ? "border-emerald-200 bg-emerald-50/30" : "border-orange-200"} rounded-xl p-3 space-y-2 text-xs shadow-2xs">
+                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-2">
+                            <div class="flex items-center gap-2">
+                                <span class="font-extrabold text-gray-900">${escapeHTML(o.orderId || "SSP")}</span>
+                                <span class="text-[10px] px-2 py-0.5 rounded-full font-bold ${o.attended ? "bg-emerald-100 text-emerald-800" : "bg-orange-100 text-daraz"}">${o.attended ? "Attended" : "New Order"}</span>
+                            </div>
+                            <span class="text-[11px] text-gray-500">${escapeHTML(o.date || "")}</span>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-gray-700">
+                            <p><strong>Name:</strong> ${escapeHTML(o.name || "")}</p>
+                            <p><strong>Phone / WhatsApp:</strong> <a href="https://wa.me/${escapeHTML(waPhone)}?text=${waMsg}" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-emerald-700 font-bold underline hover:text-emerald-900"><i class="fa-brands fa-whatsapp text-sm"></i>${escapeHTML(o.phone || "")}</a></p>
+                            <p><strong>City:</strong> ${escapeHTML(o.city || "")}</p>
+                            <p><strong>Parcel Option:</strong> <span class="font-semibold text-gray-900">${escapeHTML(o.openParcelPref || "Standard COD")}</span></p>
+                            <p class="sm:col-span-2"><strong>Address:</strong> ${escapeHTML(o.address || "")}</p>
+                            ${o.note ? `<p class="sm:col-span-2"><strong>Note:</strong> ${escapeHTML(o.note)}</p>` : ""}
+                            <p class="sm:col-span-2"><strong>Items:</strong> ${escapeHTML(o.itemsSummary || "")}</p>
+                        </div>
+                        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100">
+                            <span class="text-sm font-extrabold text-daraz">Total COD: Rs. ${Number(o.total || 0).toLocaleString()}</span>
+                            <div class="flex items-center gap-1.5">
+                                <button type="button" data-action="toggle-order-attended" data-idx="${idx}" class="px-2.5 py-1 rounded-lg ${o.attended ? "bg-gray-200 text-gray-700" : "bg-emerald-600 text-white"} font-bold cursor-pointer">${o.attended ? "Mark Unattended" : "Mark Attended"}</button>
+                                <button type="button" data-action="delete-admin-order" data-idx="${idx}" class="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-700 hover:bg-rose-200 font-bold cursor-pointer">Delete</button>
+                            </div>
+                        </div>
+                    </div>`;
+                }).join("");
+            }
+
+            function renderAdminDraftImagesPreview() {
+                const container = document.getElementById("adminProdImagesPreview");
+                if (!container) return;
+                if (adminDraftImages.length === 0) {
+                    container.innerHTML = `<span class="text-[11px] text-gray-400">No photos added yet.</span>`;
+                    return;
+                }
+                container.innerHTML = adminDraftImages.map((src, idx) => `
+                    <div class="relative w-14 h-14 rounded-lg overflow-hidden border border-gray-300 shrink-0 group">
+                        <img src="${escapeHTML(src)}" alt="Preview ${idx + 1}" class="w-full h-full object-cover">
+                        <button type="button" data-action="remove-draft-image" data-idx="${idx}" class="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-rose-600 text-white text-[10px] flex items-center justify-center cursor-pointer">&times;</button>
+                    </div>`).join("");
+            }
+
+            function renderAdminProducts() {
+                const container = document.getElementById("adminProductsList");
+                if (!container) return;
+                if (products.length === 0) {
+                    container.innerHTML = `<div class="bg-gray-50 border border-gray-200 rounded-xl p-6 text-center text-xs text-gray-500">No products in store.</div>`;
+                    return;
+                }
+                container.innerHTML = products.map(p => {
+                    const thumb = getProductImages(p)[0];
+                    return `
+                    <div class="flex items-center gap-3 bg-white border border-gray-200 rounded-xl p-2.5 text-xs">
+                        <img src="${escapeHTML(thumb)}" alt="" class="w-12 h-12 rounded-lg object-cover bg-gray-100 shrink-0">
+                        <div class="flex-1 min-w-0">
+                            <p class="font-bold text-gray-900 truncate">${escapeHTML(p.title)}</p>
+                            <p class="text-gray-500">${escapeHTML(p.category || "Wholesale")} &bull; <strong class="text-daraz">Rs. ${Number(p.price).toLocaleString()}</strong></p>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <button type="button" data-action="copy-prod-ad-link" data-id="${escapeHTML(p.id)}" class="px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-700 font-bold cursor-pointer" title="Copy Ad Link">Ad Link</button>
+                            <button type="button" data-action="edit-admin-prod" data-id="${escapeHTML(p.id)}" class="px-2.5 py-1.5 rounded-lg bg-gray-100 text-gray-800 font-bold cursor-pointer">Edit</button>
+                            <button type="button" data-action="delete-admin-prod" data-id="${escapeHTML(p.id)}" class="px-2.5 py-1.5 rounded-lg bg-rose-100 text-rose-700 font-bold cursor-pointer">Del</button>
+                        </div>
+                    </div>`;
+                }).join("");
+            }
+
+            function populateAdminSettingsForm() {
+                const map = {
+                    setStoreName: storeConfig.storeName || "Smart Shopping",
+                    setWhatsapp: storeConfig.whatsapp || "923433335740",
+                    setDeliveryFee: storeConfig.deliveryFee != null ? storeConfig.deliveryFee : 200,
+                    setAdminPin: storeConfig.adminPin || "1234",
+                    setMetaPixel: storeConfig.metaPixelId || "",
+                    setTiktokPixel: storeConfig.tiktokPixelId || "",
+                    setLogoUrl: storeConfig.logoUrl || "",
+                    setGhOwner: storeConfig.ghOwner || "",
+                    setGhRepo: storeConfig.ghRepo || "",
+                    setGhToken: storeConfig.ghToken || ""
+                };
+                Object.keys(map).forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) el.value = String(map[id]);
+                });
+            }
+
+            function renderMyOrdersModal() {
+                const container = document.getElementById("myOrdersListContainer");
+                if (!container) return;
+                if (myCustomerOrders.length === 0) {
+                    container.innerHTML = `<div class="bg-gray-50 border border-gray-200 rounded-xl p-6 text-center text-xs text-gray-500">You have not placed any orders from this device yet.</div>`;
+                    return;
+                }
+                container.innerHTML = myCustomerOrders.map(o => `
+                    <div class="bg-gray-50 border border-gray-200 rounded-xl p-3 space-y-1.5 text-xs">
+                        <div class="flex items-center justify-between">
+                            <span class="font-extrabold text-gray-900">${escapeHTML(o.orderId || "SSP")}</span>
+                            <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">Confirmed</span>
+                        </div>
+                        <p class="text-gray-600">${escapeHTML(o.itemsSummary || "")}</p>
+                        <div class="flex items-center justify-between pt-1 border-t border-gray-200">
+                            <span class="text-gray-500">${escapeHTML(o.date || "")}</span>
+                            <span class="font-extrabold text-daraz">Rs. ${Number(o.total || 0).toLocaleString()}</span>
+                        </div>
+                    </div>`).join("");
+            }
+
             function openAdminPanel() {
                 renderAdminOrders();
                 renderAdminProducts();
