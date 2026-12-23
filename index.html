@@ -615,6 +615,27 @@
 
                 <!-- TAB 2: PRODUCTS, MULTIPLE IMAGES & VIDEO (URL + UPLOAD) -->
                 <div id="adminTab-products" class="admin-tab-pane hidden space-y-4">
+                    <!-- 1-Click Quick Auto-Fill / Paste Import Box -->
+                    <div class="bg-blue-50 border border-blue-200 rounded-2xl p-3.5 space-y-2">
+                        <div class="flex items-center justify-between gap-2">
+                            <h4 class="font-bold text-xs sm:text-sm text-blue-950 flex items-center gap-1.5">
+                                <i class="fa-solid fa-wand-magic-sparkles text-blue-600"></i>
+                                <span>1-Click Quick Import (Daraz / Dropshipping Paste)</span>
+                            </h4>
+                            <span class="text-[10px] font-bold bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full">Auto-Fill</span>
+                        </div>
+                        <p class="text-[11px] text-blue-800 leading-snug">Paste product text, prices (e.g. <code>Rs. 1850</code>), image URLs (<code>https://...</code>), or a JSON snippet below — click <strong>Auto-Fill Form</strong> and review before saving.</p>
+                        <textarea id="quickImportText" rows="3" placeholder="Example:&#10;T900 Ultra Smart Watch Series 8&#10;Rs. 1850 (Old: Rs. 3200)&#10;Category: Smart Watches&#10;https://images.unsplash.com/photo-...&#10;Full touch HD display with Bluetooth calling..." class="w-full bg-white border border-blue-200 focus:border-blue-500 rounded-xl px-3 py-2 text-xs outline-none"></textarea>
+                        <div class="flex items-center gap-2">
+                            <button type="button" data-action="quick-autofill-product" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer">
+                                <i class="fa-solid fa-bolt mr-1"></i>Auto-Fill Form
+                            </button>
+                            <button type="button" data-action="clear-quick-import" class="px-3 py-2 rounded-xl bg-white border border-blue-200 text-blue-800 text-xs font-semibold cursor-pointer">
+                                Clear Box
+                            </button>
+                        </div>
+                    </div>
+
                     <form id="adminProductForm" class="bg-gray-50 p-3.5 rounded-2xl border border-gray-200 space-y-3">
                         <div class="flex items-center justify-between">
                             <h4 id="prodFormHeading" class="font-bold text-sm text-gray-900">Add New Wholesale Product</h4>
@@ -1376,11 +1397,18 @@
             async function pushOrderToCloud(orderObj) {
                 try {
                     const topic = encodeURIComponent((storeConfig.cloudSyncChannel || "ssp-pk-orders-923433335740").trim());
-                    await fetch(`https://ntfy.sh/${topic}`, {
+                    // Send without custom headers to avoid CORS preflight failures on mobile browsers
+                    const res = await fetch(`https://ntfy.sh/${topic}`, {
                         method: "POST",
-                        headers: { "Content-Type": "text/plain" },
                         body: JSON.stringify(orderObj)
                     });
+                    if (!res.ok) {
+                        // Fallback GET/POST via ntfy publish query
+                        await fetch(`https://ntfy.sh/${topic}/publish?message=${encodeURIComponent(JSON.stringify(orderObj))}`, {
+                            method: "GET",
+                            mode: "no-cors"
+                        });
+                    }
                 } catch (e) {
                     console.error("Cloud push failed:", e);
                 }
@@ -1394,7 +1422,8 @@
                 }
                 try {
                     const topic = encodeURIComponent((storeConfig.cloudSyncChannel || "ssp-pk-orders-923433335740").trim());
-                    const res = await fetch(`https://ntfy.sh/${topic}/json?poll=1&since=all&t=${Date.now()}`, {
+                    const res = await fetch(`https://ntfy.sh/${topic}/json?poll=1&since=all&_=${Date.now()}`, {
+                        method: "GET",
                         cache: "no-store"
                     });
                     if (!res.ok) throw new Error("Server returned " + res.status);
@@ -1404,7 +1433,7 @@
                     lines.forEach(line => {
                         try {
                             const pkt = JSON.parse(line);
-                            if (pkt && pkt.message) {
+                            if (pkt && pkt.event === "message" && pkt.message) {
                                 const ord = JSON.parse(pkt.message);
                                 if (ord && ord.orderId && !orders.some(x => x.orderId === ord.orderId)) {
                                     orders.unshift(ord);
@@ -1743,6 +1772,85 @@
                     const idx = Number(btn.getAttribute("data-idx"));
                     adminDraftImages.splice(idx, 1);
                     renderAdminDraftImagesPreview();
+                } else if (action === "clear-quick-import") {
+                    const box = document.getElementById("quickImportText");
+                    if (box) box.value = "";
+                } else if (action === "quick-autofill-product") {
+                    const raw = (document.getElementById("quickImportText").value || "").trim();
+                    if (!raw) {
+                        showToast("Paste product text or URLs first!");
+                        return;
+                    }
+                    try {
+                        // Try JSON import first
+                        if (raw.startsWith("{")) {
+                            const j = JSON.parse(raw);
+                            if (j.title) document.getElementById("prodTitle").value = String(j.title);
+                            if (j.category) document.getElementById("prodCategory").value = String(j.category);
+                            if (j.price != null) document.getElementById("prodPrice").value = String(j.price);
+                            if (j.oldPrice != null) document.getElementById("prodOldPrice").value = String(j.oldPrice);
+                            if (j.description) document.getElementById("prodDesc").value = String(j.description);
+                            if (Array.isArray(j.variants)) document.getElementById("prodVariants").value = j.variants.join(", ");
+                            if (j.video) document.getElementById("prodVideo").value = String(j.video);
+                            const jImgs = Array.isArray(j.images) ? j.images : (j.image ? [j.image] : []);
+                            if (jImgs.length > 0) {
+                                adminDraftImages = adminDraftImages.concat(jImgs.filter(u => typeof u === "string" && u.trim()));
+                                renderAdminDraftImagesPreview();
+                            }
+                            showToast("JSON imported to form!");
+                            return;
+                        }
+                    } catch (err) {}
+
+                    // Smart text parser for Daraz / Dropshipping copy-paste
+                    const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+                    const urlRegex = /(https?:\/\/[^\s"'<>]+)/gi;
+                    const foundUrls = raw.match(urlRegex) || [];
+                    const imgUrls = [];
+                    foundUrls.forEach(u => {
+                        if (/\.(mp4|webm|mov)(\?|$)/i.test(u) || /youtube\.com|youtu\.be/i.test(u)) {
+                            document.getElementById("prodVideo").value = u;
+                        } else if (!imgUrls.includes(u)) {
+                            imgUrls.push(u);
+                        }
+                    });
+                    if (imgUrls.length > 0) {
+                        adminDraftImages = adminDraftImages.concat(imgUrls);
+                        renderAdminDraftImagesPreview();
+                    }
+
+                    // Extract prices (e.g. Rs. 1,850 or PKR 1850)
+                    const priceMatches = Array.from(raw.matchAll(/(?:rs\.?|pkr)\s*([\d,]+(?:\.\d+)?)/gi))
+                        .map(m => Number(m[1].replace(/,/g, "")))
+                        .filter(n => !isNaN(n) && n > 0);
+                    if (priceMatches.length >= 1) {
+                        const sorted = priceMatches.slice().sort((a, b) => a - b);
+                        document.getElementById("prodPrice").value = String(sorted[0]);
+                        if (sorted.length >= 2) {
+                            document.getElementById("prodOldPrice").value = String(sorted[sorted.length - 1]);
+                        }
+                    }
+
+                    // Extract category if labeled
+                    const catMatch = raw.match(/category\s*[:\-]\s*([^\n]+)/i);
+                    if (catMatch && catMatch[1]) {
+                        document.getElementById("prodCategory").value = catMatch[1].trim();
+                    } else if (!document.getElementById("prodCategory").value.trim()) {
+                        document.getElementById("prodCategory").value = "Wholesale";
+                    }
+
+                    // Title = first non-URL, non-price, non-category line
+                    const titleLine = lines.find(l => !/^https?:\/\//i.test(l) && !/^category\s*[:\-]/i.test(l) && !/^(rs\.?|pkr)\s*[\d,]+$/i.test(l));
+                    if (titleLine) {
+                        document.getElementById("prodTitle").value = titleLine.replace(/\s*(rs\.?|pkr)\s*[\d,]+.*/i, "").trim() || titleLine;
+                    }
+
+                    // Description = remaining non-URL lines
+                    const descLines = lines.filter(l => l !== titleLine && !/^https?:\/\//i.test(l) && !/^category\s*[:\-]/i.test(l));
+                    if (descLines.length > 0) {
+                        document.getElementById("prodDesc").value = descLines.join("\n");
+                    }
+                    showToast("Form auto-filled! Review & click Save.");
                 } else if (action === "copy-prod-ad-link") {
                     const pid = btn.getAttribute("data-id");
                     const baseUrl = window.location.origin + window.location.pathname;
