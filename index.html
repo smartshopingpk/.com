@@ -1401,25 +1401,41 @@
             async function pushOrderToCloud(orderObj) {
                 const topic = encodeURIComponent((storeConfig.cloudSyncChannel || "ssp-pk-orders-923433335740").trim());
                 const payload = JSON.stringify(orderObj);
+                const receiptBox = document.getElementById("receiptDetailsBox");
+                const setSyncNote = (html) => {
+                    if (!receiptBox) return;
+                    let note = receiptBox.querySelector(".cloud-sync-note");
+                    if (!note) {
+                        note = document.createElement("p");
+                        note.className = "cloud-sync-note text-[11px] font-semibold pt-1";
+                        receiptBox.appendChild(note);
+                    }
+                    note.innerHTML = html;
+                };
                 try {
-                    // Send as simple POST (no Content-Type header to avoid CORS preflight)
                     const res = await fetch(`https://ntfy.sh/${topic}`, {
                         method: "POST",
+                        headers: { "Content-Type": "text/plain" },
                         body: payload
                     });
-                    if (res.ok) return true;
+                    if (res.ok) {
+                        setSyncNote('<span class="text-emerald-700">✓ Order saved to store cloud</span>');
+                        return true;
+                    }
                 } catch (e) {}
                 try {
-                    // Fallback GET publish (works reliably across mobile browsers)
-                    await fetch(`https://ntfy.sh/${topic}/publish?message=${encodeURIComponent(payload)}`, {
-                        method: "GET",
-                        mode: "no-cors"
+                    const res2 = await fetch(`https://ntfy.sh/${topic}/publish?message=${encodeURIComponent(payload)}`, {
+                        method: "GET"
                     });
-                    return true;
+                    if (res2.ok) {
+                        setSyncNote('<span class="text-emerald-700">✓ Order saved to store cloud</span>');
+                        return true;
+                    }
                 } catch (err) {
                     console.warn("Cloud sync error:", err);
-                    return false;
                 }
+                setSyncNote('<span class="text-amber-700">! Cloud sync blocked on this network — please tap WhatsApp below</span>');
+                return false;
             }
 
             async function syncOrdersFromCloud(showFeedback = false) {
@@ -1441,9 +1457,9 @@
                     lines.forEach(line => {
                         try {
                             const pkt = JSON.parse(line);
-                            if (pkt && pkt.event === "message" && pkt.message) {
-                                const rawMsg = typeof pkt.message === "string" ? pkt.message : JSON.stringify(pkt.message);
-                                const ord = JSON.parse(rawMsg);
+                            if (pkt && pkt.event === "message") {
+                                const raw = pkt.message || pkt.title || "";
+                                const ord = typeof raw === "string" ? JSON.parse(raw) : raw;
                                 if (ord && ord.orderId && !orders.some(x => x.orderId === ord.orderId)) {
                                     orders.unshift(ord);
                                     added++;
@@ -1512,13 +1528,16 @@
                 const container = document.getElementById("adminProdImagesPreview");
                 if (!container) return;
                 if (adminDraftImages.length === 0) {
-                    container.innerHTML = `<span class="text-[11px] text-gray-400">No photos added yet.</span>`;
+                    container.innerHTML = `<span class="text-[11px] text-gray-400">No photos added yet. Upload photos or paste URL above.</span>`;
                     return;
                 }
                 container.innerHTML = adminDraftImages.map((src, idx) => `
-                    <div class="relative w-14 h-14 rounded-lg overflow-hidden border border-gray-300 shrink-0 group">
-                        <img src="${escapeHTML(src)}" alt="Preview ${idx + 1}" class="w-full h-full object-cover">
-                        <button type="button" data-action="remove-draft-image" data-idx="${idx}" class="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-rose-600 text-white text-[10px] flex items-center justify-center cursor-pointer">&times;</button>
+                    <div class="relative w-14 h-14 rounded-lg overflow-hidden border ${idx === 0 ? "border-daraz ring-1 ring-orange-200" : "border-gray-300"} shrink-0 bg-gray-100">
+                        <img src="${escapeHTML(src)}" alt="" class="w-full h-full object-cover">
+                        <button type="button" data-action="remove-draft-image" data-idx="${idx}" class="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/75 text-white text-[9px] flex items-center justify-center cursor-pointer" title="Remove">
+                            <i class="fa-solid fa-xmark"></i>
+                        </button>
+                        ${idx === 0 ? `<span class="absolute bottom-0 inset-x-0 bg-daraz/90 text-white text-[8px] font-bold text-center">MAIN</span>` : ""}
                     </div>`).join("");
             }
 
@@ -1526,22 +1545,25 @@
                 const container = document.getElementById("adminProductsList");
                 if (!container) return;
                 if (products.length === 0) {
-                    container.innerHTML = `<div class="bg-gray-50 border border-gray-200 rounded-xl p-6 text-center text-xs text-gray-500">No products in store.</div>`;
+                    container.innerHTML = `<div class="bg-gray-50 border border-gray-200 rounded-xl p-6 text-center text-xs text-gray-500">No products added yet.</div>`;
                     return;
                 }
+                const baseUrl = window.location.origin + window.location.pathname;
                 container.innerHTML = products.map(p => {
                     const thumb = getProductImages(p)[0];
+                    const adUrl = `${baseUrl}?product=${encodeURIComponent(p.id)}`;
                     return `
-                    <div class="flex items-center gap-3 bg-white border border-gray-200 rounded-xl p-2.5 text-xs">
+                    <div class="flex flex-wrap sm:flex-nowrap items-center gap-3 bg-white border border-gray-200 rounded-xl p-2.5 text-xs">
                         <img src="${escapeHTML(thumb)}" alt="" class="w-12 h-12 rounded-lg object-cover bg-gray-100 shrink-0">
                         <div class="flex-1 min-w-0">
-                            <p class="font-bold text-gray-900 truncate">${escapeHTML(p.title)}</p>
-                            <p class="text-gray-500">${escapeHTML(p.category || "Wholesale")} &bull; <strong class="text-daraz">Rs. ${Number(p.price).toLocaleString()}</strong></p>
+                            <p class="font-bold text-gray-900 truncate">${escapeHTML(p.title || "")}</p>
+                            <p class="text-gray-500">${escapeHTML(p.category || "")} &bull; <span class="font-extrabold text-daraz">Rs. ${Number(p.price || 0).toLocaleString()}</span></p>
+                            <a href="${escapeHTML(adUrl)}" target="_blank" rel="noopener" class="text-[10px] text-blue-600 underline truncate block mt-0.5">${escapeHTML(adUrl)}</a>
                         </div>
                         <div class="flex items-center gap-1.5 shrink-0">
-                            <button type="button" data-action="copy-prod-ad-link" data-id="${escapeHTML(p.id)}" class="px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-700 font-bold cursor-pointer" title="Copy Ad Link">Ad Link</button>
-                            <button type="button" data-action="edit-admin-prod" data-id="${escapeHTML(p.id)}" class="px-2.5 py-1.5 rounded-lg bg-gray-100 text-gray-800 font-bold cursor-pointer">Edit</button>
-                            <button type="button" data-action="delete-admin-prod" data-id="${escapeHTML(p.id)}" class="px-2.5 py-1.5 rounded-lg bg-rose-100 text-rose-700 font-bold cursor-pointer">Del</button>
+                            <button type="button" data-action="copy-prod-ad-link" data-id="${escapeHTML(p.id)}" class="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold cursor-pointer">Ad Link</button>
+                            <button type="button" data-action="edit-admin-prod" data-id="${escapeHTML(p.id)}" class="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 hover:bg-amber-100 font-bold cursor-pointer">Edit</button>
+                            <button type="button" data-action="delete-admin-prod" data-id="${escapeHTML(p.id)}" class="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 font-bold cursor-pointer">Delete</button>
                         </div>
                     </div>`;
                 }).join("");
@@ -1562,7 +1584,7 @@
                 };
                 Object.keys(map).forEach(id => {
                     const el = document.getElementById(id);
-                    if (el) el.value = String(map[id]);
+                    if (el) el.value = map[id];
                 });
             }
 
@@ -1570,18 +1592,19 @@
                 const container = document.getElementById("myOrdersListContainer");
                 if (!container) return;
                 if (myCustomerOrders.length === 0) {
-                    container.innerHTML = `<div class="bg-gray-50 border border-gray-200 rounded-xl p-6 text-center text-xs text-gray-500">You have not placed any orders from this device yet.</div>`;
+                    container.innerHTML = `<div class="bg-gray-50 border border-gray-200 rounded-xl p-6 text-center text-xs text-gray-500">You have not placed any orders on this device yet.</div>`;
                     return;
                 }
                 container.innerHTML = myCustomerOrders.map(o => `
-                    <div class="bg-gray-50 border border-gray-200 rounded-xl p-3 space-y-1.5 text-xs">
-                        <div class="flex items-center justify-between">
-                            <span class="font-extrabold text-gray-900">${escapeHTML(o.orderId || "SSP")}</span>
-                            <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">Confirmed</span>
+                    <div class="bg-white border border-gray-200 rounded-xl p-3 space-y-1.5 text-xs">
+                        <div class="flex items-center justify-between border-b border-gray-100 pb-1.5">
+                            <span class="font-extrabold text-gray-900">${escapeHTML(o.orderId || "")}</span>
+                            <span class="text-[10px] px-2 py-0.5 rounded-full font-bold ${o.attended ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}">${o.attended ? "Confirmed / Processing" : "Order Received"}</span>
                         </div>
-                        <p class="text-gray-600">${escapeHTML(o.itemsSummary || "")}</p>
-                        <div class="flex items-center justify-between pt-1 border-t border-gray-200">
-                            <span class="text-gray-500">${escapeHTML(o.date || "")}</span>
+                        <p class="text-gray-700"><strong>Items:</strong> ${escapeHTML(o.itemsSummary || "")}</p>
+                        <p class="text-gray-700"><strong>Delivery:</strong> ${escapeHTML(o.city || "")} &bull; ${escapeHTML(o.openParcelPref || "Standard COD")}</p>
+                        <div class="flex items-center justify-between pt-1">
+                            <span class="text-[11px] text-gray-400">${escapeHTML(o.date || "")}</span>
                             <span class="font-extrabold text-daraz">Rs. ${Number(o.total || 0).toLocaleString()}</span>
                         </div>
                     </div>`).join("");
@@ -1597,29 +1620,89 @@
                 syncOrdersFromCloud();
             }
 
-            // Admin Tab Switching
-            document.querySelectorAll(".admin-tab-btn").forEach(btn => {
-                btn.addEventListener("click", () => {
-                    const target = btn.getAttribute("data-admin-tab");
+            function buildCompleteReadyHTML() {
+                const clone = document.documentElement.cloneNode(true);
+                const fullDoc = "<!DOCTYPE html>\n" + clone.outerHTML;
+                const safeCfg = JSON.stringify(storeConfig, null, 16);
+                const safeProds = JSON.stringify(products, null, 16);
+                return fullDoc
+                    .replace(/const EMBEDDED_CONFIG = \{[\s\S]*?\};/, `const EMBEDDED_CONFIG = ${safeCfg};`)
+                    .replace(/const EMBEDDED_PRODUCTS = \[[\s\S]*?\];/, `const EMBEDDED_PRODUCTS = ${safeProds};`);
+            }
+
+            async function publishToGitHubLive() {
+                const owner = (storeConfig.ghOwner || "").trim();
+                const repo = (storeConfig.ghRepo || "").trim();
+                const token = (storeConfig.ghToken || "").trim();
+                if (!owner || !repo || !token) {
+                    showToast("Enter GitHub Username, Repo & Token first!");
+                    return;
+                }
+                const btn = document.getElementById("publishLiveBtn");
+                if (btn) {
+                    btn.disabled = true;
+                    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i>Publishing...';
+                }
+                try {
+                    const apiUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/index.html`;
+                    const headers = {
+                        "Authorization": `token ${token}`,
+                        "Accept": "application/vnd.github.v3+json"
+                    };
+                    let sha = "";
+                    const getRes = await fetch(apiUrl, { headers });
+                    if (getRes.ok) {
+                        const meta = await getRes.json();
+                        sha = meta.sha || "";
+                    }
+                    const html = buildCompleteReadyHTML();
+                    const b64 = btoa(unescape(encodeURIComponent(html)));
+                    const body = {
+                        message: "Update Smart Shopping PK store live",
+                        content: b64
+                    };
+                    if (sha) body.sha = sha;
+                    const putRes = await fetch(apiUrl, {
+                        method: "PUT",
+                        headers: Object.assign({ "Content-Type": "application/json" }, headers),
+                        body: JSON.stringify(body)
+                    });
+                    if (!putRes.ok) {
+                        const errData = await putRes.json().catch(() => ({}));
+                        throw new Error(errData.message || `HTTP ${putRes.status}`);
+                    }
+                    showToast("Published Live to GitHub! Updates in ~30s.");
+                } catch (err) {
+                    showToast("Publish failed: " + (err.message || "Check token & repo"));
+                } finally {
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.innerHTML = '<i class="fa-solid fa-cloud-arrow-up mr-1"></i>Publish Live Now';
+                    }
+                }
+            }
+
+            // Global Click Delegation
+            document.addEventListener("click", (e) => {
+                const tabBtn = e.target.closest(".admin-tab-btn");
+                if (tabBtn) {
+                    const tab = tabBtn.getAttribute("data-admin-tab");
                     document.querySelectorAll(".admin-tab-btn").forEach(b => {
-                        const active = b.getAttribute("data-admin-tab") === target;
+                        const active = b.getAttribute("data-admin-tab") === tab;
                         b.className = `admin-tab-btn px-3 py-2 rounded-xl shrink-0 cursor-pointer ${active ? "bg-daraz text-white" : "bg-white text-gray-700 hover:bg-gray-200"}`;
                     });
-                    document.querySelectorAll(".admin-tab-pane").forEach(p => {
-                        p.classList.toggle("hidden", p.id !== "adminTab-" + target);
-                    });
-                });
-            });
+                    document.querySelectorAll(".admin-tab-pane").forEach(p => p.classList.add("hidden"));
+                    const targetPane = document.getElementById(`adminTab-${tab}`);
+                    if (targetPane) targetPane.classList.remove("hidden");
+                    return;
+                }
 
-            // Unified Click Delegation
-            document.addEventListener("click", (e) => {
                 const btn = e.target.closest("[data-action]");
                 if (!btn) return;
                 const action = btn.getAttribute("data-action");
 
                 if (action === "open-store-menu") {
                     renderCategories();
-                    updateMyOrdersBadge();
                     document.getElementById("storeMenuDrawer").classList.remove("hidden");
                 } else if (action === "close-store-menu") {
                     document.getElementById("storeMenuDrawer").classList.add("hidden");
@@ -1630,11 +1713,6 @@
                 } else if (action === "menu-go-home") {
                     document.getElementById("storeMenuDrawer").classList.add("hidden");
                     activeCategory = "All";
-                    searchQuery = "";
-                    const mIn = document.getElementById("mainSearchInput");
-                    const hIn = document.getElementById("headerSearchInput");
-                    if (mIn) mIn.value = "";
-                    if (hIn) hIn.value = "";
                     closeProductDetail();
                 } else if (action === "menu-open-cart") {
                     document.getElementById("storeMenuDrawer").classList.add("hidden");
@@ -1651,12 +1729,7 @@
                 } else if (action === "select-category") {
                     activeCategory = btn.getAttribute("data-cat") || "All";
                     document.getElementById("storeMenuDrawer").classList.add("hidden");
-                    const detailView = document.getElementById("productDetailView");
-                    if (detailView && !detailView.classList.contains("hidden")) {
-                        closeProductDetail();
-                    } else {
-                        renderStorefront();
-                    }
+                    closeProductDetail();
                 } else if (action === "clear-search") {
                     searchQuery = "";
                     const mIn = document.getElementById("mainSearchInput");
