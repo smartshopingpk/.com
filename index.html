@@ -1415,7 +1415,6 @@
                 try {
                     const res = await fetch(`https://ntfy.sh/${topic}`, {
                         method: "POST",
-                        headers: { "Content-Type": "text/plain" },
                         body: payload
                     });
                     if (res.ok) {
@@ -1459,7 +1458,13 @@
                             const pkt = JSON.parse(line);
                             if (pkt && pkt.event === "message") {
                                 const raw = pkt.message || pkt.title || "";
-                                const ord = typeof raw === "string" ? JSON.parse(raw) : raw;
+                                let ord = null;
+                                if (typeof raw === "object" && raw !== null) {
+                                    ord = raw;
+                                } else if (typeof raw === "string") {
+                                    const s = raw.trim();
+                                    if (s.startsWith("{")) ord = JSON.parse(s);
+                                }
                                 if (ord && ord.orderId && !orders.some(x => x.orderId === ord.orderId)) {
                                     orders.unshift(ord);
                                     added++;
@@ -1472,7 +1477,7 @@
                         renderAdminOrders();
                         showToast(`${added} new order(s) synced!`);
                     } else if (showFeedback) {
-                        showToast("Checked cloud: no new orders yet.");
+                        showToast(`Checked cloud (${lines.length} msgs): no new orders yet.`);
                     }
                 } catch (e) {
                     if (showFeedback) showToast("Sync error: " + (e.message || "Check internet"));
