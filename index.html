@@ -522,10 +522,6 @@
                             <i class="fa-solid fa-arrow-right"></i>
                         </button>
                     </div>
-                    <a id="receiptWhatsappBtn" href="#" target="_blank" rel="noopener" class="w-full py-2.5 px-4 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow">
-                        <i class="fa-brands fa-whatsapp text-base"></i>
-                        <span>Send Order Copy on WhatsApp</span>
-                    </a>
                 </div>
             </div>
         </div>
@@ -945,6 +941,7 @@
             let detailQuantity = 1;
             let detailSelectedVariant = "";
             let detailCurrentImgIndex = 0;
+            let detailShowingVideo = false;
             let adminDraftImages = [];
             let logoTapCount = 0;
             let logoTapTimer = null;
@@ -1202,6 +1199,7 @@
                 });
 
                 if (showVideo && p.video) {
+                    detailShowingVideo = true;
                     imgEl.classList.add("hidden");
                     if (discEl) discEl.classList.add("hidden");
                     if (counterEl) counterEl.textContent = "Video";
@@ -1213,6 +1211,7 @@
                         vidBox.innerHTML = `<video src="${escapeHTML(p.video)}" controls autoplay playsinline class="w-full h-full object-contain bg-black"></video>`;
                     }
                 } else {
+                    detailShowingVideo = false;
                     vidBox.innerHTML = "";
                     vidBox.classList.add("hidden");
                     const safeIdx = Math.max(0, Math.min(imgIndex, imgs.length - 1));
@@ -1231,6 +1230,7 @@
                 if (!p) return;
                 activeDetailProductId = p.id;
                 detailQuantity = 1;
+                detailShowingVideo = false;
                 detailSelectedVariant = (Array.isArray(p.variants) && p.variants.length > 0) ? p.variants[0] : "";
 
                 if (p.category) localStorage.setItem("ssp_fav_cat", p.category);
@@ -1339,13 +1339,20 @@
 
             function renderCartDrawer() {
                 const container = document.getElementById("cartItemsContainer");
+                const totalsBox = document.getElementById("cartTotalsBox");
                 const formEl = document.getElementById("nativeOrderForm");
                 const receiptEl = document.getElementById("orderSuccessReceipt");
                 if (!container) return;
 
                 if (receiptEl && !receiptEl.classList.contains("hidden")) {
+                    container.classList.add("hidden");
+                    if (totalsBox) totalsBox.classList.add("hidden");
+                    if (formEl) formEl.classList.add("hidden");
                     return;
                 }
+
+                container.classList.remove("hidden");
+                if (totalsBox) totalsBox.classList.remove("hidden");
 
                 if (cart.length === 0) {
                     container.innerHTML = `<div class="bg-gray-50 rounded-xl p-6 text-center text-xs text-gray-500 border border-gray-200">Your cart is empty. Add an item to place your COD order.</div>`;
@@ -1388,8 +1395,13 @@
             }
 
             function openCartDrawer(resetReceipt = true) {
+                const container = document.getElementById("cartItemsContainer");
+                const totalsBox = document.getElementById("cartTotalsBox");
+                const receiptEl = document.getElementById("orderSuccessReceipt");
                 if (resetReceipt) {
-                    document.getElementById("orderSuccessReceipt").classList.add("hidden");
+                    receiptEl.classList.add("hidden");
+                    if (container) container.classList.remove("hidden");
+                    if (totalsBox) totalsBox.classList.remove("hidden");
                 }
                 renderCartDrawer();
                 document.getElementById("cartCheckoutModal").classList.remove("hidden");
@@ -2053,32 +2065,38 @@
                     a.click();
                     showToast("Ready index.html downloaded!");
                 } else if (action === "download-json-backup") {
-                    const data = JSON.stringify({ config: storeConfig, products }, null, 2);
-                    const blob = new Blob([data], { type: "application/json" });
+                    const backupData = {
+                        config: storeConfig,
+                        products: products
+                    };
+                    const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: "application/json" });
                     const a = document.createElement("a");
                     a.href = URL.createObjectURL(blob);
                     a.download = "smart-shopping-backup.json";
                     a.click();
+                    showToast("Products backup downloaded!");
                 }
             });
 
-            // 3-Tap Secret Logo Trigger
+            // 3-Tap Secret Logo Trigger (Always requires PIN / Password)
             document.getElementById("brandLogoTrigger").addEventListener("click", () => {
                 logoTapCount++;
                 clearTimeout(logoTapTimer);
                 if (logoTapCount >= 3) {
                     logoTapCount = 0;
-                    openAdminPanel();
+                    document.getElementById("staffPinInput").value = "";
+                    document.getElementById("staffPinModal").classList.remove("hidden");
                 } else {
                     logoTapTimer = setTimeout(() => { logoTapCount = 0; }, 700);
                 }
             });
 
-            // Touch Swipe Support for Product Detail Photo Gallery
+            // Touch Swipe Support for Product Detail Photo Gallery + Video at End
             (function initDetailSwipe() {
                 const imgEl = document.getElementById("detailMainImage");
-                if (!imgEl || !imgEl.parentElement) return;
-                const container = imgEl.parentElement;
+                const vidBox = document.getElementById("detailVideoContainer");
+                const container = (imgEl && imgEl.parentElement) ? imgEl.parentElement : null;
+                if (!container) return;
                 let touchStartX = 0;
                 container.addEventListener("touchstart", (e) => {
                     if (e.changedTouches && e.changedTouches[0]) {
@@ -2092,15 +2110,22 @@
                     const p = products.find(x => String(x.id) === String(activeDetailProductId));
                     if (!p) return;
                     const imgs = getProductImages(p);
-                    if (imgs.length <= 1) return;
-                    if (diffX > 0) {
-                        const nextIdx = (detailCurrentImgIndex + 1) % imgs.length;
-                        renderDetailMedia(p, false, nextIdx);
+                    const hasVideo = Boolean(p.video);
+                    const totalSlides = imgs.length + (hasVideo ? 1 : 0);
+                    if (totalSlides <= 1) return;
+
+                    const currentPos = detailShowingVideo ? imgs.length : detailCurrentImgIndex;
+                    const nextPos = diffX > 0
+                        ? (currentPos + 1) % totalSlides
+                        : (currentPos - 1 + totalSlides) % totalSlides;
+
+                    if (hasVideo && nextPos === imgs.length) {
+                        renderDetailMedia(p, true, 0);
                     } else {
-                        const prevIdx = (detailCurrentImgIndex - 1 + imgs.length) % imgs.length;
-                        renderDetailMedia(p, false, prevIdx);
+                        renderDetailMedia(p, false, nextPos);
                     }
                 }, { passive: true });
+                if (vidBox) vidBox.style.touchAction = "pan-y";
             })();
 
             // Native Order Form Submit Handler
@@ -2171,6 +2196,11 @@
                 }
                 document.getElementById("orderSuccessReceipt").classList.remove("hidden");
                 document.getElementById("nativeOrderForm").reset();
+                document.getElementById("nativeOrderForm").classList.add("hidden");
+                const cartItemsEl = document.getElementById("cartItemsContainer");
+                const cartTotalsEl = document.getElementById("cartTotalsBox");
+                if (cartItemsEl) cartItemsEl.classList.add("hidden");
+                if (cartTotalsEl) cartTotalsEl.classList.add("hidden");
 
                 pushOrderToCloud(orderObj);
             });
